@@ -15,6 +15,58 @@ afterEach(() => {
 });
 
 describe("parseFlexPositions", () => {
+  test("inherits the statement account for missing or empty row IDs and keeps explicit IDs", () => {
+    const xml = `
+      <FlexStatement accountId="FICT1">
+        <OpenPositions>
+          <OpenPosition symbol="AAPL" position="11" currency="USD" />
+          <OpenPosition accountId="FICT2" symbol="MSFT" position="5" currency="USD" />
+          <OpenPosition accountId="" symbol="IBM" position="7" currency="USD" />
+        </OpenPositions>
+      </FlexStatement>
+    `;
+
+    expect(parseFlexPositions(xml).map(({ ticker, accountId }) => [ticker, accountId])).toEqual([
+      ["AAPL", "FICT1"],
+      ["MSFT", "FICT2"],
+      ["IBM", "FICT1"],
+    ]);
+  });
+
+  test("keeps the same symbol separate across Flex statements", () => {
+    const xml = `
+      <FlexStatements count="2">
+        <FlexStatement accountId="FICT1">
+          <OpenPositions><OpenPosition symbol="AAPL" position="11" currency="USD" /></OpenPositions>
+        </FlexStatement>
+        <FlexStatement accountId="FICT2">
+          <OpenPositions><OpenPosition symbol="AAPL" position="23" currency="USD" /></OpenPositions>
+        </FlexStatement>
+      </FlexStatements>
+    `;
+
+    expect(parseFlexPositions(xml).map(({ accountId, ticker, shares }) => [accountId, ticker, shares])).toEqual([
+      ["FICT1", "AAPL", 11],
+      ["FICT2", "AAPL", 23],
+    ]);
+  });
+
+  test("does not carry an account into standalone rows or statements without an ID", () => {
+    const row = '<OpenPosition symbol="AAPL" position="11" currency="USD" />';
+    const xml = `
+      ${row}
+      <FlexStatement accountId="FICT1">${row}</FlexStatement>
+      ${row}
+      <FlexStatement accountId="FICT2" />
+      ${row}
+      <FlexStatement>${row}</FlexStatement>
+    `;
+
+    expect(parseFlexPositions(xml).map((position) => position.accountId)).toEqual([
+      undefined, "FICT1", undefined, undefined, undefined,
+    ]);
+  });
+
   test("declares percentage-of-par bond prices while retaining nominal quantity, totals and raw multiplier", () => {
     const xml='<OpenPosition symbol="CONTROLLED" assetCategory="BOND" currency="USD" position="1000" costBasisPrice="87.7420" markPrice="86.359375" positionValue="863.59" fifoPnlUnrealized="-13.83" multiplier="1" />';
     const [bond]=parseFlexPositions(xml);
@@ -38,6 +90,7 @@ describe("parseFlexPositions", () => {
       'position="10" currency="USD"',
     ]) {
       expect(() => parseFlexPositions(`<OpenPositions><OpenPosition ${attributes} /></OpenPositions>`)).toThrow("IBKR Flex");
+      expect(() => parseFlexPositions(`<FlexStatement accountId="FICT1"><OpenPosition ${attributes} /></FlexStatement>`)).toThrow("IBKR Flex");
     }
     expect(parseFlexPositions('<OpenPositions />')).toEqual([]);
     expect(parseFlexPositions('<OpenPositions><OpenPosition symbol="TEST" position="0" /></OpenPositions>')).toEqual([]);

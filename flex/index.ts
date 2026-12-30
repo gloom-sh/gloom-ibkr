@@ -128,11 +128,17 @@ function buildContractRef(attributes: Record<string, string>, symbol: string, as
 
 export function parseFlexPositions(xml: string): BrokerPosition[] {
   const positions: BrokerPosition[] = [];
-  const posRegex = /<OpenPosition\b[^>]*>/g;
-  let match: RegExpExecArray | null;
+  let statementAccountId: string | undefined;
 
-  while ((match = posRegex.exec(xml)) !== null) {
-    const attributes = parseAttributes(match[0]);
+  // Scan in document order so standalone rows still work alongside complete statements.
+  for (const [tag, name] of xml.matchAll(/<(\/?FlexStatement|OpenPosition)\b[^>]*>/g)) {
+    if (name !== "OpenPosition") {
+      statementAccountId = name === "FlexStatement" && !tag.endsWith("/>")
+        ? parseAttributes(tag).accountId
+        : undefined;
+      continue;
+    }
+    const attributes = parseAttributes(tag);
 
     const attr = (name: string) => attributes[name] || "";
     const numAttr = (name: string) => {
@@ -148,7 +154,7 @@ export function parseFlexPositions(xml: string): BrokerPosition[] {
     const currency = attr("currency").trim();
     if (!currency) throw new Error(`IBKR Flex: missing currency for ${symbol}.`);
     const exchange = attr("listingExchange") || attr("exchange") || "";
-    const accountId = attr("accountId");
+    const accountId = attr("accountId") || statementAccountId;
     const description = attr("description");
     const assetCategory = attr("assetCategory");
     const isin = attr("isin") || attr("securityID");
